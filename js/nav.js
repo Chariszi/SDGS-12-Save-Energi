@@ -24,40 +24,45 @@
         updateScrollGlass();
     }
 
-    // Sinkronkan nama, inisial avatar, email & aksi keluar
-    const profile = typeof window.getHouseholdProfile === 'function'
-        ? window.getHouseholdProfile()
-        : { id: null, displayName: 'Pengguna SaveEnergi', email: '' };
+    // Halaman publik (beranda) tidak punya UI sesi: jangan paksa redirect.
+    const hasSessionUi = document.getElementById('logout-btn') || document.getElementById('mobile-logout-btn');
 
-    const navUserAvatar = document.getElementById('nav-user-avatar');
-    const navUserName = document.getElementById('nav-user-name');
-    const navUserEmail = document.getElementById('nav-user-email');
-    const mobileUserName = document.getElementById('mobile-user-name');
-    const mobileUserEmail = document.getElementById('mobile-user-email');
+    if (hasSessionUi) {
+        // Sinkronkan nama, inisial avatar, email & aksi keluar
+        const profile = typeof window.getHouseholdProfile === 'function'
+            ? window.getHouseholdProfile()
+            : { id: null, displayName: 'Pengguna SaveEnergi', email: '' };
 
-    const initial = (profile.displayName || 'T').trim().charAt(0).toUpperCase() || 'T';
-    if (navUserAvatar) navUserAvatar.textContent = initial;
-    if (navUserName) navUserName.textContent = profile.displayName;
-    if (navUserEmail) navUserEmail.textContent = profile.email || 'Sesi aktif';
-    if (mobileUserName) mobileUserName.textContent = profile.displayName;
-    if (mobileUserEmail) mobileUserEmail.textContent = profile.email || 'Skor SDG 12 Saya';
+        const navUserAvatar = document.getElementById('nav-user-avatar');
+        const navUserName = document.getElementById('nav-user-name');
+        const navUserEmail = document.getElementById('nav-user-email');
+        const mobileUserName = document.getElementById('mobile-user-name');
+        const mobileUserEmail = document.getElementById('mobile-user-email');
 
-    // Revalidate the cookie in the background; 401 redirects to login.
-    if (typeof window.loadSession === 'function') {
-        window.loadSession().catch(() => {});
-    }
+        const initial = (profile.displayName || 'T').trim().charAt(0).toUpperCase() || 'T';
+        if (navUserAvatar) navUserAvatar.textContent = initial;
+        if (navUserName) navUserName.textContent = profile.displayName;
+        if (navUserEmail) navUserEmail.textContent = profile.email || 'Sesi aktif';
+        if (mobileUserName) mobileUserName.textContent = profile.displayName;
+        if (mobileUserEmail) mobileUserEmail.textContent = profile.email || 'Skor SDG 12 Saya';
 
-    const logoutBtn = document.getElementById('logout-btn');
-    const mobileLogoutBtn = document.getElementById('mobile-logout-btn');
-    const handleLogout = () => {
-        if (typeof window.logoutHousehold === 'function') {
-            window.logoutHousehold();
-        } else {
-            window.location.href = './login.html';
+        // Revalidate the cookie in the background; 401 redirects to login.
+        if (typeof window.loadSession === 'function') {
+            window.loadSession().catch(() => {});
         }
-    };
-    if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
-    if (mobileLogoutBtn) mobileLogoutBtn.addEventListener('click', handleLogout);
+
+        const logoutBtn = document.getElementById('logout-btn');
+        const mobileLogoutBtn = document.getElementById('mobile-logout-btn');
+        const handleLogout = () => {
+            if (typeof window.logoutHousehold === 'function') {
+                window.logoutHousehold();
+            } else {
+                window.location.href = './login.html';
+            }
+        };
+        if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
+        if (mobileLogoutBtn) mobileLogoutBtn.addEventListener('click', handleLogout);
+    }
 
     if (!menuBtn || !mobileMenu) return;
 

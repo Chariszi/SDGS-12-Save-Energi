@@ -199,7 +199,7 @@
         setTimeout(() => {
             stage.classList.add('page-exiting');
             setTimeout(() => {
-                window.location.href = './index.html';
+                window.location.href = './dashboard.html';
             }, 340);
         }, 720);
     }
@@ -368,7 +368,7 @@
 
     // Sudah punya cookie sesi yang valid? Lewati formulir.
     window.loadSession().then(() => {
-        window.location.replace('./index.html');
+        window.location.replace('./dashboard.html');
     }).catch(() => {});
 
     // Hasil klik tautan verifikasi dari email.

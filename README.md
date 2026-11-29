@@ -2,7 +2,7 @@
 
 Static campaign site + Rust/PostgreSQL backend for the SEVENT X software engineering competition.
 
-- `index.html`, `calculator.html`, `js/` — frontend (Tailwind/Lucide/Chart.js via CDN)
+- `index.html` (public home), `login.html`, `dashboard.html`, `community.html`, `calculator.html`, `js/` — frontend (Tailwind/Lucide/Chart.js via CDN)
 - `backend/` — Axum API + SQLx migrations, serves the frontend
 - `DATA_REQUIREMENTS.md` — entities, invariants, API contract
 
@@ -113,4 +113,7 @@ API contract: `DATA_REQUIREMENTS.md` §4.
   limit, so put a reverse proxy with request limits in front of a public URL.
 - Community counters are a labelled demo baseline (`community_baseline`) plus
   real joins and active households.
+- The community forum (`community.html#forum`) stores posts in `forum_posts`;
+  reading is public, writing requires a session, and post bodies are escaped
+  client-side when rendered.
 - The calculator keeps only the latest assessment per household.

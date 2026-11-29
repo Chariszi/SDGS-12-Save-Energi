@@ -4,12 +4,13 @@ Derived from `index.html` and `js/*.js`. Source of truth for the API and Postgre
 
 ## 1. Domain scope
 
-The site has five stateful features. Everything else is static content or client-side chart data.
+The site has six stateful features. Everything else is static content or client-side chart data.
 
 | Feature | State | Persistence |
 |---|---|---|
 | Community impact ticker + dashboard | kWh saved, CO₂ prevented, households, Rp saved, category distribution | Aggregated from baseline + live rows |
 | Challenge board | Challenge cards, join state, join count | `challenges`, `challenge_joins` |
+| Community forum (`community.html#forum`) | Discussion posts, author, timestamp | `forum_posts` |
 | Daily action checklist (`calculator.html#aksi`) | Six actions, completion state, pledge points | `pledges`, `pledge_completions` |
 | Energy calculator (`calculator.html`) | Inputs, before/after comparison (kWh, CO₂, cost, trees), recommendations | Latest "before" result per household in `energy_assessments` |
 | Personal score | 20/join + 30/challenge created + pledge points | Derived, never stored |
@@ -71,6 +72,9 @@ Invariant: creating a challenge awards points but does **not** count as energy s
 ### challenge_joins
 `(household_id, challenge_id)` composite PK, both FKs `ON DELETE CASCADE`. A join is idempotent and awards 20 points once.
 
+### forum_posts
+`id` BIGINT identity PK, `household_id` FK households `ON DELETE CASCADE`, `body` TEXT (2–500 chars after trim), `created_at` TIMESTAMPTZ. Newest first, max 100 returned. Author display name is joined from `households`.
+
 ### pledges
 Seeded catalogue only: `code` PK, `title`, `description`, `category`, `points` (1–100), `sort_order`.
 
@@ -121,6 +125,8 @@ Base path `/api`. JSON in/out, camel-free snake_case. Errors: `{ "error": "messa
 | GET | `/challenges` | — | challenge array (`id, category, title, description, kwh, co2, location, time, joined, join_count`) newest first, max 200; `joined` reflects the session user |
 | POST | `/challenges` | `{category, title, description, kwh, location}` | 201 challenge; max 20 per household/day (429); 401 anonymous |
 | POST | `/challenges/{id}/join` | — | `{joined:true, awarded:bool}`; idempotent; 401 anonymous |
+| GET | `/forum` | — | forum post array (`id, author, body, created_at`) newest first, max 100; public |
+| POST | `/forum` | `{body}` | 201 forum post; body 2–500 chars; 401 anonymous |
 | GET | `/pledges` | — | pledge array with `completed` for the session user |
 | PUT | `/pledges/{code}` | `{completed}` | `{code, completed, points}`; 401 anonymous |
 | POST | `/assessments` | `{kwh_monthly, ac_hours, transport, led, unplug}` | `{before, after, saved_kwh, saved_co2_kg, saved_cost_rp, saved_cost_yearly_rp, saved_trees}`; the improved scenario forces LED, unplug, and AC ≤ 8 h; only `before` is persisted; 401 anonymous |

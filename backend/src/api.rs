@@ -25,6 +25,7 @@ pub fn router(pool: PgPool) -> Router {
         .route("/impact", get(get_impact))
         .route("/challenges", get(list_challenges).post(create_challenge))
         .route("/challenges/{id}/join", post(join_challenge))
+        .route("/forum", get(list_forum).post(create_forum_post))
         .route("/pledges", get(list_pledges))
         .route("/pledges/{code}", put(set_pledge))
         .route("/assessments", post(create_assessment))
@@ -85,9 +86,7 @@ impl IntoResponse for ApiError {
             ApiError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, message),
             ApiError::Conflict(message) => (StatusCode::CONFLICT, message),
-            ApiError::TooManyRequests(message) => {
-                (StatusCode::TOO_MANY_REQUESTS, message)
-            }
+            ApiError::TooManyRequests(message) => (StatusCode::TOO_MANY_REQUESTS, message),
             ApiError::Internal(error) => {
                 eprintln!("database error: {error}");
                 (
@@ -102,11 +101,10 @@ impl IntoResponse for ApiError {
 }
 
 async fn ensure_household(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM households WHERE id = $1)")
-            .bind(id)
-            .fetch_one(pool)
-            .await?;
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM households WHERE id = $1)")
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
 
     if exists {
         Ok(())
@@ -115,12 +113,7 @@ async fn ensure_household(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
     }
 }
 
-fn clean(
-    value: &str,
-    field: &str,
-    min: usize,
-    max: usize,
-) -> Result<String, ApiError> {
+fn clean(value: &str, field: &str, min: usize, max: usize) -> Result<String, ApiError> {
     let trimmed = value.trim();
     let length = trimmed.chars().count();
 
@@ -135,9 +128,7 @@ fn clean(
 
 /// Route malformed bodies through the same JSON error envelope as the rest of
 /// the API; axum's built-in rejection is plain text with a 422 status.
-pub(crate) fn json_body<T>(
-    payload: Result<Json<T>, JsonRejection>,
-) -> Result<T, ApiError> {
+pub(crate) fn json_body<T>(payload: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
     payload
         .map(|Json(value)| value)
         .map_err(|rejection| ApiError::BadRequest(rejection.body_text()))
@@ -209,10 +200,7 @@ fn distribution_for(rows: &[(String, i64)]) -> Distribution {
     let mut remainders: Vec<(String, f64)> = Vec::new();
 
     for (category, count) in rows {
-        if !matches!(
-            category.as_str(),
-            "listrik" | "transportasi" | "terbarukan"
-        ) {
+        if !matches!(category.as_str(), "listrik" | "transportasi" | "terbarukan") {
             continue;
         }
 
@@ -229,14 +217,9 @@ fn distribution_for(rows: &[(String, i64)]) -> Distribution {
     }
 
     let mut leftover =
-        100 - (distribution.listrik
-            + distribution.transportasi
-            + distribution.terbarukan);
+        100 - (distribution.listrik + distribution.transportasi + distribution.terbarukan);
 
-    remainders.sort_by(|a, b| {
-        b.1.total_cmp(&a.1)
-            .then_with(|| a.0.cmp(&b.0))
-    });
+    remainders.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
     for (category, _) in remainders {
         if leftover <= 0 {
@@ -271,9 +254,7 @@ struct ImpactTotals {
     households: i64,
 }
 
-async fn get_impact(
-    State(pool): State<PgPool>,
-) -> Result<Json<Impact>, ApiError> {
+async fn get_impact(State(pool): State<PgPool>) -> Result<Json<Impact>, ApiError> {
     let totals = sqlx::query_as::<_, ImpactTotals>(
         "SELECT
            b.kwh_saved + COALESCE((SELECT sum(c.kwh_saved) FROM challenge_joins j
@@ -467,11 +448,10 @@ async fn join_challenge(
     let household_id = user.household_id()?;
     ensure_household(&pool, household_id).await?;
 
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM challenges WHERE id = $1)")
-            .bind(id)
-            .fetch_one(&pool)
-            .await?;
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM challenges WHERE id = $1)")
+        .bind(id)
+        .fetch_one(&pool)
+        .await?;
 
     if !exists {
         return Err(ApiError::NotFound("challenge not found".into()));
@@ -492,6 +472,73 @@ async fn join_challenge(
         joined: true,
         awarded: inserted.is_some(),
     }))
+}
+
+// ── Forum ─────────────────────────────────────────────────────
+
+#[derive(Serialize, FromRow)]
+struct ForumPost {
+    id: i64,
+    author: String,
+    body: String,
+    created_at: String,
+}
+
+async fn list_forum(State(pool): State<PgPool>) -> Result<Json<Vec<ForumPost>>, ApiError> {
+    let posts = sqlx::query_as::<_, ForumPost>(
+        "SELECT f.id,
+                COALESCE(NULLIF(h.display_name, ''), 'Pengguna SaveEnergi') AS author,
+                f.body,
+                to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at
+         FROM forum_posts f
+         JOIN households h ON h.id = f.household_id
+         ORDER BY f.created_at DESC, f.id DESC
+         LIMIT 100",
+    )
+    .fetch_all(&pool)
+    .await?;
+
+    Ok(Json(posts))
+}
+
+#[derive(Deserialize)]
+struct NewForumPost {
+    body: String,
+}
+
+async fn create_forum_post(
+    State(pool): State<PgPool>,
+    Extension(user): Extension<CurrentUser>,
+    payload: Result<Json<NewForumPost>, JsonRejection>,
+) -> Result<(StatusCode, Json<ForumPost>), ApiError> {
+    let body = json_body(payload)?;
+    let household_id = user.household_id()?;
+    ensure_household(&pool, household_id).await?;
+
+    let text = clean(&body.body, "body", 2, 500)?;
+
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO forum_posts (household_id, body) VALUES ($1, $2) RETURNING id",
+    )
+    .bind(household_id)
+    .bind(&text)
+    .fetch_one(&pool)
+    .await?;
+
+    let post = sqlx::query_as::<_, ForumPost>(
+        "SELECT f.id,
+                COALESCE(NULLIF(h.display_name, ''), 'Pengguna SaveEnergi') AS author,
+                f.body,
+                to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at
+         FROM forum_posts f
+         JOIN households h ON h.id = f.household_id
+         WHERE f.id = $1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await?;
+
+    Ok((StatusCode::CREATED, Json(post)))
 }
 
 // ── Pledges ───────────────────────────────────────────────────
@@ -551,11 +598,10 @@ async fn set_pledge(
     let household_id = user.household_id()?;
     ensure_household(&pool, household_id).await?;
 
-    let points: Option<i16> =
-        sqlx::query_scalar("SELECT points FROM pledges WHERE code = $1")
-            .bind(&code)
-            .fetch_optional(&pool)
-            .await?;
+    let points: Option<i16> = sqlx::query_scalar("SELECT points FROM pledges WHERE code = $1")
+        .bind(&code)
+        .fetch_optional(&pool)
+        .await?;
 
     let Some(points) = points else {
         return Err(ApiError::NotFound("pledge not found".into()));
@@ -670,9 +716,7 @@ mod tests {
     }
 
     fn total(distribution: &Distribution) -> i64 {
-        distribution.listrik
-            + distribution.transportasi
-            + distribution.terbarukan
+        distribution.listrik + distribution.transportasi + distribution.terbarukan
     }
 
     #[test]
@@ -686,8 +730,7 @@ mod tests {
 
     #[test]
     fn half_split_totals_exactly_100() {
-        let distribution =
-            distribution_for(&rows(&[("listrik", 1), ("transportasi", 7)]));
+        let distribution = distribution_for(&rows(&[("listrik", 1), ("transportasi", 7)]));
 
         assert_eq!(total(&distribution), 100);
         assert_eq!(distribution.terbarukan, 0);

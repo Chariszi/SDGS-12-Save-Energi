@@ -14,6 +14,42 @@
 (function () {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    // ── Sapaan hangat + tanggal ────────────────────────────────
+    const greetingEl = document.getElementById('dashboard-greeting');
+    if (greetingEl) {
+        const now = new Date();
+        const hour = now.getHours();
+        const greeting = hour < 11 ? 'Selamat pagi' : hour < 15 ? 'Selamat siang' : hour < 19 ? 'Selamat sore' : 'Selamat malam';
+        const profile = typeof window.getHouseholdProfile === 'function'
+            ? window.getHouseholdProfile()
+            : { displayName: '' };
+        const name = (profile.displayName || '').trim() || 'Sahabat SaveEnergi';
+        greetingEl.textContent = `${greeting}, ${name}.`;
+
+        const dateEl = document.getElementById('dashboard-date');
+        if (dateEl) {
+            dateEl.textContent = new Intl.DateTimeFormat('id-ID', {
+                weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+            }).format(now) + ' • Teruskan kebiasaan hemat energi hari ini.';
+        }
+    }
+
+    // ── Ringkasan skor pribadi ────────────────────────────────
+    const dashScore = document.getElementById('dash-score');
+    if (dashScore && typeof window.refreshScore === 'function') {
+        window.refreshScore().then((score) => {
+            if (!score) return;
+            dashScore.textContent = Number(score.total || 0).toLocaleString('id-ID');
+            const set = (id, value) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = Number(value || 0).toLocaleString('id-ID');
+            };
+            set('dash-joined', score.challenges_joined);
+            set('dash-created', score.challenges_created);
+            set('dash-pledge', score.pledge_points);
+        }).catch(() => {});
+    }
+
     const kpiConfig = {
         'kpi-kwh-saved': 'kwh_saved',
         'kpi-co2-prevented': 'co2_prevented',
