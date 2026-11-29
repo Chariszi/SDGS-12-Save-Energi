@@ -4,17 +4,20 @@ Derived from `index.html` and `js/*.js`. Source of truth for the API and Postgre
 
 ## 1. Domain scope
 
-The site has five stateful features. Everything else is static content or client-side chart data.
+The site has six stateful features. Everything else is static content or client-side chart data.
 
 | Feature | State | Persistence |
 |---|---|---|
 | Community impact ticker + dashboard | kWh saved, CO₂ prevented, households, Rp saved, category distribution | Aggregated from baseline + live rows |
 | Challenge board | Challenge cards, join state, join count | `challenges`, `challenge_joins` |
-| Daily action checklist | Six actions, completion state, pledge points | `pledges`, `pledge_completions` |
-| Energy calculator | Inputs, computed CO₂/cost/grade/recommendations | Latest result per household in `energy_assessments` |
+| Community forum (`community.html#forum`) | Discussion posts, author, timestamp | `forum_posts` |
+| Daily action checklist (`calculator.html#aksi`) | Six actions, completion state, pledge points | `pledges`, `pledge_completions` |
+| Energy calculator (`calculator.html`) | Inputs, before/after comparison (kWh, CO₂, cost, trees), recommendations | Latest "before" result per household in `energy_assessments` |
 | Personal score | 20/join + 30/challenge created + pledge points | Derived, never stored |
 
-No login. A household is an anonymous client-generated UUID kept in `localStorage`; the UUID is a bearer capability for that household's data.
+Email + password login with email verification. Each user owns exactly one
+household, resolved server-side from the session cookie; the client never sends
+a household id for writes.
 
 ## 2. Entities
 
@@ -24,6 +27,31 @@ No login. A household is an anonymous client-generated UUID kept in `localStorag
 | id | UUID PK | Client-generated v4, or server default |
 | display_name | TEXT NULL | Trimmed, 1–60 chars when present |
 | created_at | TIMESTAMPTZ | Server `now()` |
+
+### users
+| Column | Type | Rules |
+|---|---|---|
+| id | UUID PK | Server-generated |
+| household_id | UUID UNIQUE FK households | `ON DELETE CASCADE`; created with the account |
+| email | TEXT | Stored lowercased, 3–254 chars, unique case-insensitively |
+| email_verified_at | TIMESTAMPTZ NULL | Set when the mailed link is clicked; login is refused while NULL |
+| password_hash | TEXT | Argon2id PHC string, never logged |
+| created_at | TIMESTAMPTZ | Server `now()` |
+
+### sessions
+`token_hash` TEXT PK = SHA-256 of the 256-bit cookie token (the raw token is never
+stored), `user_id` FK users `ON DELETE CASCADE`, `expires_at` (14 days),
+`created_at`. Expired rows are purged on login and logout.
+
+### email_verification_tokens
+`token_hash` TEXT PK = SHA-256 of the 256-bit link token (raw token only exists
+in the email), `user_id` FK users `ON DELETE CASCADE`, `expires_at` (24 hours),
+`created_at`. Single use: consumed or replaced on resend; at most one per user.
+
+### auth_attempts
+Append-only log of login outcomes (`email`, `success`, `attempted_at`). Login is
+refused (429) when an email has ≥ 8 failures in the last 15 minutes; rows older
+than a day are pruned.
 
 ### challenges
 | Column | Type | Rules |
@@ -43,6 +71,9 @@ Invariant: creating a challenge awards points but does **not** count as energy s
 
 ### challenge_joins
 `(household_id, challenge_id)` composite PK, both FKs `ON DELETE CASCADE`. A join is idempotent and awards 20 points once.
+
+### forum_posts
+`id` BIGINT identity PK, `household_id` FK households `ON DELETE CASCADE`, `body` TEXT (2–500 chars after trim), `created_at` TIMESTAMPTZ. Newest first, max 100 returned. Author display name is joined from `households`.
 
 ### pledges
 Seeded catalogue only: `code` PK, `title`, `description`, `category`, `points` (1–100), `sort_order`.
@@ -84,26 +115,33 @@ Base path `/api`. JSON in/out, camel-free snake_case. Errors: `{ "error": "messa
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/health` | — | `{status:"ok"}` |
-| POST | `/households` | `{id?, display_name?}` | `{id, display_name}`; idempotent by id |
+| POST | `/auth/register` | `{email, password, display_name}` | 201 `{email, display_name, verification_required:true}`; emails a verification link; 409 if email taken |
+| POST | `/auth/login` | `{email, password}` | user + session cookie; 401 wrong credentials, 403 unverified email, 429 after 8 failures/15 min per email |
+| POST | `/auth/logout` | — | 204, clears cookie and deletes the session row |
+| GET | `/auth/me` | — | current user; 401 when anonymous |
+| GET | `/auth/verify?token=` | — | consumes the link token, 303 to `/login.html?verified=1` (or `verified=invalid`) |
+| POST | `/auth/resend` | `{email}` | always 204; re-sends the verification link if the account exists, is unverified, and the last token is older than 60 s |
 | GET | `/impact` | — | `{kwh_saved, co2_prevented, households, rp_saved_million, distribution:{listrik,transportasi,terbarukan}}` |
-| GET | `/challenges` | `?household_id=` | challenge array (`id, category, title, description, kwh, co2, location, time, joined, join_count`) newest first, max 200 |
-| POST | `/challenges` | `{household_id, category, title, description, kwh, location}` | 201 challenge; max 20 per household/day (429) |
-| POST | `/challenges/{id}/join` | `{household_id}` | `{joined:true, awarded:bool}`; idempotent |
-| GET | `/pledges` | `?household_id=` | pledge array with `completed` |
-| PUT | `/pledges/{code}` | `{household_id, completed}` | `{code, completed, points}` |
-| POST | `/assessments` | `{household_id, kwh_monthly, ac_hours, transport, led, unplug}` | computed result + `recommendations[]` |
-| GET | `/households/{id}/score` | — | `{total, challenges_joined, challenges_created, pledge_points}` |
+| GET | `/challenges` | — | challenge array (`id, category, title, description, kwh, co2, location, time, joined, join_count`) newest first, max 200; `joined` reflects the session user |
+| POST | `/challenges` | `{category, title, description, kwh, location}` | 201 challenge; max 20 per household/day (429); 401 anonymous |
+| POST | `/challenges/{id}/join` | — | `{joined:true, awarded:bool}`; idempotent; 401 anonymous |
+| GET | `/forum` | — | forum post array (`id, author, body, created_at`) newest first, max 100; public |
+| POST | `/forum` | `{body}` | 201 forum post; body 2–500 chars; 401 anonymous |
+| GET | `/pledges` | — | pledge array with `completed` for the session user |
+| PUT | `/pledges/{code}` | `{completed}` | `{code, completed, points}`; 401 anonymous |
+| POST | `/assessments` | `{kwh_monthly, ac_hours, transport, led, unplug}` | `{before, after, saved_kwh, saved_co2_kg, saved_cost_rp, saved_cost_yearly_rp, saved_trees}`; the improved scenario forces LED, unplug, and AC ≤ 8 h; only `before` is persisted; 401 anonymous |
+| GET | `/score` | — | `{total, challenges_joined, challenges_created, pledge_points}`; 401 anonymous |
 
-Validation is server-side at every boundary. Values are range/enum checked, strings trimmed and length checked, SQL is parameterized, JSON body capped at 16 KiB. `GET /api/impact` is public; household-scoped reads/writes require the UUID capability.
+Validation is server-side at every boundary. Values are range/enum checked, strings trimmed and length checked, SQL is parameterized, JSON body capped at 16 KiB. `GET /api/impact` and the challenge/pledge listings are public; every write requires a session, and ownership comes from the session cookie, never the request body.
 
 ## 5. Seed data
 
 - 6 challenge rows matching the original `challenges.js` fixtures.
-- 6 pledge rows matching the checklist in `index.html`.
+- 6 pledge rows matching the checklist in `calculator.html`.
 - `community_baseline`: `3890 kWh`, `6412 kg CO₂e`, `1248 households`.
 
 Seed rows are labelled as campaign baseline, not measured results.
 
 ## 6. Non-goals
 
-Authentication, admin moderation, multi-campaign tenancy, assessment history, offline sync, and real-time push. The ticker polls every 15 s.
+Admin moderation, multi-campaign tenancy, assessment history, offline sync, and real-time push. The ticker polls every 15 s.
