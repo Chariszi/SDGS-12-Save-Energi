@@ -51,6 +51,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ServeFile::new(format!("{frontend}/community.html")),
         )
         .nest_service("/js", ServeDir::new(format!("{frontend}/js")))
+        .nest_service("/assets", ServeDir::new(format!("{frontend}/assets")))
         .fallback(|| async { (StatusCode::NOT_FOUND, "Not found") });
 
     let addr: SocketAddr = std::env::var("BIND_ADDR")

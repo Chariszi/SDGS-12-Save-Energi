@@ -42,9 +42,7 @@
             <div class="flex justify-between items-center h-16 md:h-[72px] gap-4">
 
                 <a href="index.html" class="flex items-center gap-3 shrink-0 group">
-                    <div class="w-10 h-10 rounded-xl bg-slateDark text-white flex items-center justify-center shadow-sm group-hover:bg-slate-800 transition-colors">
-                        <i data-lucide="zap" class="w-5 h-5"></i>
-                    </div>
+                    <img src="assets/saveenergi-icon.svg" alt="" width="40" height="40" class="w-10 h-10 shrink-0">
                     <div class="leading-tight">
                         <span class="font-display font-bold text-slateDark text-lg tracking-tight block">SaveEnergi</span>
                         <span class="text-[11px] text-slate-500 hidden sm:block">SDG 12 • Konsumsi Energi Bijak</span>
