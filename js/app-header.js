@@ -10,7 +10,6 @@
 
     const page = window.location.pathname.split('/').pop() || 'index.html';
     const links = [
-        { href: 'index.html', label: 'Beranda', icon: 'home' },
         { href: 'dashboard.html', label: 'Dashboard', icon: 'layout-dashboard' },
         { href: 'calculator.html', label: 'Kalkulator', icon: 'calculator' },
         { href: 'community.html', label: 'Komunitas', icon: 'users' },
